@@ -280,6 +280,14 @@
   .rail-section h2 .count{ color:var(--text); font-family:var(--font-mono); }
   .empty-state{ padding:18px; color:var(--text-2); font-size:12.5px; line-height:1.65; }
 
+  .issue-filter-row{ margin:8px 0 12px; }
+  .issue-filter-select{
+    width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border-strong);
+    border-radius:var(--radius-sm); font-family:var(--font-mono); font-size:11.5px;
+    padding:7px 10px; cursor:pointer; outline:none; transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  .issue-filter-select:hover{ border-color:var(--accent); }
+  .issue-filter-select:focus-visible{ border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
   .file-issue-group{ margin-bottom:14px; }
   .file-issue-head{
     font-family:var(--font-mono); font-size:11.5px; color:var(--text); padding:6px 4px; border-bottom:1px solid var(--border);
@@ -1060,6 +1068,7 @@
   let isEditing = false;
   let editingPath = null;
   let rendering = false;
+  let selectedIssueFile = 'all';
   let dismissedIssues = new Set();   // issues the person chose to ignore (kept for this session)
   let dismissedCount = 0;            // how many currently-existing issues are dismissed
   const issueKey = i => i.path + '|' + i.ruleId + '|' + i.message;
@@ -1073,6 +1082,7 @@
     stateFilesMap = new Map(files.map(f => [f.path, f.text]));
     originalFiles = new Map(stateFilesMap);
     stateFolders = new Set();
+    selectedIssueFile = 'all';
     dismissedIssues = new Set();
     collapsed = new Set();
     selectedFolder = '';
@@ -1200,8 +1210,21 @@
         return (aErr === bErr) ? 0 : (aErr ? -1 : 1);
       });
 
+      if(selectedIssueFile !== 'all' && !byFile[selectedIssueFile]){
+        selectedIssueFile = 'all';
+      }
+
+      html += '<div class="issue-filter-row"><select id="issueFileFilter" class="issue-filter-select" aria-label="Filter issues by file">' +
+        '<option value="all"' + (selectedIssueFile === 'all' ? ' selected' : '') + '>All files with issues (' + filePaths.length + ')</option>' +
+        filePaths.map(p =>
+          '<option value="' + escAttr(p) + '"' + (selectedIssueFile === p ? ' selected' : '') + '>' +
+          escapeHtml(p) + ' (' + byFile[p].length + ')</option>'
+        ).join('') +
+      '</select></div>';
+
+      const visiblePaths = selectedIssueFile === 'all' ? filePaths : [selectedIssueFile];
       const fixActions = []; // flat list, indexed for button wiring
-      html += filePaths.map(path => {
+      html += visiblePaths.map(path => {
         const fileIssues = byFile[path];
         const rows = fileIssues.map(iss => {
           const suggestionLines = (iss.suggestions || []).map(sug => {
@@ -1239,6 +1262,14 @@
         reevaluateAndRender();
       });
     });
+    const issueFilterEl = document.getElementById('issueFileFilter');
+    if(issueFilterEl){
+      issueFilterEl.addEventListener('change', () => {
+        selectedIssueFile = issueFilterEl.value;
+        renderReport(files, concepts, issues);
+        if(selectedIssueFile !== 'all') focusNode(selectedIssueFile);
+      });
+    }
     const restoreBtn = document.getElementById('restoreIssues');
     if(restoreBtn) restoreBtn.addEventListener('click', () => { dismissedIssues = new Set(); reevaluateAndRender(); });
 
@@ -1557,6 +1588,13 @@
     closePreviewPanel();
     renderExplorer();
   });
+  window.__okfTryClosePreview = function(){
+    if(!preview.classList.contains('open')) return false;
+    if(isDirty()){ warnUnsaved(); return 'dirty'; }
+    closePreviewPanel();
+    renderExplorer();
+    return true;
+  };
 
   function escapeHtml(s){
     return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -2149,6 +2187,24 @@
   }
   toggle.addEventListener('click', () => setDrawer(rail.classList.contains('collapsed')));
   if(window.matchMedia('(max-width: 720px)').matches) setDrawer(false);
+
+  // Click empty graph area to close the preview panel first, or collapse the inspector drawer
+  (function(){
+    const wrap = document.getElementById('canvasWrap');
+    let downPos = null;
+    wrap.addEventListener('pointerdown', e => {
+      downPos = { x: e.clientX, y: e.clientY };
+    });
+    wrap.addEventListener('click', e => {
+      if(e.target.closest('g[data-path], #preview, #graphToolbar, .toast')) return;
+      if(downPos && Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 5) return;
+      if(window.__okfTryClosePreview){
+        const res = window.__okfTryClosePreview();
+        if(res === true || res === 'dirty') return;
+      }
+      if(!rail.classList.contains('collapsed')) setDrawer(false);
+    });
+  })();
 
   // drag bar: resize the type legend so the Issues / Files lists get more room
   (function(){
